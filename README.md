@@ -1,57 +1,59 @@
 # idctl
 
-Audient iD14 MkII를 Audient iD 앱 없이 macOS에서 제어하는 명령줄 도구입니다.
+A command-line tool that controls an Audient iD14 MkII on macOS without the Audient iD app.
 
-> Audient와 관계없는 비공식 도구입니다. Audient 전용 제어(광 입력 모드)는 [monix](https://github.com/sKuhLight/monix)가 리버스 엔지니어링한 프로토콜을 따르며, iD14 MkII 한 대에서만 확인했습니다.
+> This is an unofficial tool and is not affiliated with Audient. The Audient-specific control (optical input mode) follows the protocol reverse-engineered by [monix](https://github.com/sKuhLight/monix), and has been verified on a single iD14 MkII.
 
-## 요구 사항
+## Requirements
 
-- macOS 15 이상
+- macOS 15 or later
 - Audient iD14 MkII (VID `0x2708`, PID `0x0008`)
-- Audient iD 앱이 실행 중이지 않아야 합니다. iD 앱은 USB 장치를 계속 열어 두므로, 실행 중이면 `idctl`이 장치를 열 수 없습니다.
+- The Audient iD app must not be running. It keeps the USB device open, so `idctl` cannot open it while the app runs.
 
-## 설치
+## Installation
 
 ```sh
 swift build -c release
-cp .build/release/idctl /usr/local/bin/
+cp .build/release/idctl ~/.local/bin/
 ```
 
-## 사용법
+Any other folder on your `PATH` works in place of `~/.local/bin`.
+
+## Usage
 
 ```sh
-# 샘플레이트, 클럭, 광 입력, 메인 믹스 상태를 표시합니다
+# Show the sample rate, clock, optical input and main mix
 idctl status
 
-# 광 입력으로 S/PDIF 신호를 받고, 그 신호에 클럭을 맞춥니다
+# Receive S/PDIF on the optical input and lock the clock to it
 idctl optical-mode spdif
 idctl clock optical
 
-# 광 입력(Digi 1, 2)을 메인 출력으로 0dB로 보냅니다. off는 send를 끕니다
+# Send the optical input (Digi 1, 2) to the main outputs at 0 dB; "off" turns a send off
 idctl mixer digi1 main-left 0
 idctl mixer digi2 main-right 0
 
-# 현재 광 입력 모드와 믹서 설정을 저장하고, 장치를 다시 연결한 뒤 그대로 적용합니다
+# Save the optical input mode and mixer, then apply them again after reconnecting the device
 idctl save ~/.config/idctl/default.json
 idctl apply ~/.config/idctl/default.json
 
-# 장치 연결, 광 신호, 클럭이 바뀔 때마다 JSON 한 줄을 출력합니다
+# Print one JSON line whenever the connection, optical signal or clock changes
 idctl watch
 ```
 
-각 명령의 인자는 `idctl help <명령>`으로 확인해 주십시오.
+Run `idctl help <command>` for each command's arguments.
 
-장치를 다시 연결하면 믹서와 광 입력 모드가 공장 초기값으로 돌아갑니다. 연결할 때마다 `idctl apply`로 설정을 복원해야 합니다.
+When the device is reconnected, its mixer and optical input mode return to factory defaults. Run `idctl apply` after each connection to restore them.
 
-## 구조
+## Layout
 
 ```
 Sources/idctl/
-├── Idctl.swift          # 명령 목록
-├── ID14.swift           # iD14 MkII의 제어 항목과 USB 요청
-├── Commands/            # 명령별 구현
-├── CoreAudio/           # 샘플레이트와 클럭 소스(CoreAudio)
-└── USB/                 # USB 제어 요청과 장치 연결 알림(IOUSBHost, IOKit)
+├── Idctl.swift          # Command list
+├── ID14.swift           # iD14 MkII controls and their USB requests
+├── Commands/            # One file per command
+├── CoreAudio/           # Sample rate and clock source (CoreAudio)
+└── USB/                 # USB control requests and device notifications (IOUSBHost, IOKit)
 ```
 
-측정한 장치 동작과 설계의 근거는 [docs/DESIGN.md](docs/DESIGN.md)에 정리했습니다.
+[docs/DESIGN.md](docs/DESIGN.md) records the measured device behavior and the reasons behind the design.

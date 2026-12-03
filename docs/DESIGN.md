@@ -1,92 +1,92 @@
-# iD14 MkII 광 입력 감지와 클럭 자동 전환
+# Optical input detection and automatic clock switching on the iD14 MkII
 
-이 문서는 Audient iD14 MkII(VID `0x2708`, PID `0x0008`)를 macOS에서 Audient iD 앱 없이 다루기 위해 측정한 내용과, 그 측정에 근거한 클럭 자동 전환 설계를 정리합니다. 측정은 모두 이 장치 한 대로 진행했습니다.
+This document records what was measured to control an Audient iD14 MkII (VID `0x2708`, PID `0x0008`) on macOS without the Audient iD app, and the automatic clock switching design built on those measurements. All measurements were taken on a single device.
 
-## 광 신호 상태는 폴링으로만 읽을 수 있습니다
+## Optical signal state can only be polled
 
-광 신호 상태가 바뀔 때 알림을 받을 수 있는 경로를 찾지 못했습니다.
+No path was found that notifies when the optical signal state changes.
 
-| 후보 | 결과 | 근거 |
+| Candidate | Result | Evidence |
 |---|---|---|
-| UAC2 인터럽트 엔드포인트 | 사용 불가 | IF0의 `0x82`(6바이트, 16ms 간격)가 상태 변경 알림용이지만, `usbaudiod`가 IF0을 점유하고 있어서 claim이 거부됩니다 |
-| CoreAudio 속성 알림 | 알림 없음 | 시스템, iD14 장치, 스트림, 클럭 객체에 와일드카드 리스너를 등록하고 광 신호를 끊었다가 다시 연결해도 알림이 오지 않았습니다 |
-| Audient iD 앱 | 폴링 | monix의 분석에 따르면 `UacLib::PollingTimer`가 `UacStateSynchroniser`를 주기적으로 갱신합니다 |
-| monix | 폴링 | `app/main.cpp`가 1초마다 클럭 소스와 광 신호 상태를 읽습니다 |
+| UAC2 interrupt endpoint | Unavailable | IF0's `0x82` (6 bytes, 16 ms interval) carries status change notifications, but `usbaudiod` holds IF0, so claiming it is refused |
+| CoreAudio property listeners | No notifications | Wildcard listeners on the system, the iD14 device, its streams and its clock object received nothing when the optical signal was dropped and restored |
+| Audient iD app | Polling | According to monix's analysis, `UacLib::PollingTimer` refreshes `UacStateSynchroniser` periodically |
+| monix | Polling | `app/main.cpp` reads the clock source and optical signal state every second |
 
-폴링 비용은 무시할 수 있는 수준입니다.
+Polling costs are negligible.
 
-- 요청은 `GET_CUR`(`bmRequestType=0xA1`, `bRequest=0x01`, `wValue=0x0200`, `wIndex=44<<8`)이며 1바이트를 읽습니다.
-- libusb로 200회 연속 읽었을 때 평균 0.10ms, 최대 0.52ms가 걸렸고 실패는 없었습니다.
-- IOUSBHost로 장치를 열고, 한 번 읽고, 닫는 과정을 50회 반복했을 때 평균 0.24ms, 최대 0.57ms가 걸렸습니다.
-- `usbaudiod`가 오디오 인터페이스를 점유한 상태에서도 읽기가 성공했습니다. 재생 중인 소리에 끊김이 생기는지는 아직 귀로 확인하지 않았습니다.
+- The request is `GET_CUR` (`bmRequestType=0xA1`, `bRequest=0x01`, `wValue=0x0200`, `wIndex=44<<8`) and reads 1 byte.
+- 200 consecutive reads through libusb took 0.10 ms on average and 0.52 ms at most, with no failures.
+- 50 rounds of opening the device through IOUSBHost, reading once and closing took 0.24 ms on average and 0.57 ms at most.
+- Reads succeeded while `usbaudiod` held the audio interface. Whether they cause audible dropouts during playback has not been checked by ear.
 
-monix 문서는 미터를 채널마다 빠르게 읽으면 장치가 초기화된다고 경고합니다. 0.5초마다 요청 하나를 보내는 폴링은 이 경고에 해당하지 않습니다.
+The monix documentation warns that reading meters per channel at high rates resets the device. Polling one request every 0.5 seconds does not fall under that warning.
 
-장치의 연결과 분리는 IOKit 매칭 알림으로 받을 수 있습니다. 장치를 다시 연결하면 믹서와 광 입력 모드가 공장 초기값으로 돌아가므로, 연결 알림을 받은 시점에 설정을 복원해야 합니다.
+Device connection and disconnection can be received through IOKit matching notifications. Reconnecting the device returns the mixer and optical input mode to factory defaults, so settings must be restored when the connection notification arrives.
 
-## 광 신호 상태는 클럭을 바꾼 직후에 잠시 0이 될 수 있습니다
+## The optical signal state may drop to 0 right after a clock change
 
-| 상황 | 상태 값 변화 | 측정 조건 |
+| Situation | State change | Conditions |
 |---|---|---|
-| 광 입력 모드를 S/PDIF에서 ADAT로 변경 | 1에서 0 | 0.5초 간격 폴링, 0.5초 이내에 반영 |
-| 광 입력 모드를 ADAT에서 S/PDIF로 변경 | 0에서 1 | 0.5초 간격 폴링, 0.5초 이내에 반영 |
-| 클럭을 Internal에서 Optical로 변경 (첫 번째) | 1이 유지되다가 약 3초 동안 0, 이후 다시 1 | USB로 클럭 선택기에 직접 씀, 읽기 간격이 최대 3초여서 시점과 길이는 대략적인 값 |
-| 클럭을 Internal에서 Optical로 변경 (두 번째) | 6초 동안 1 유지 | `idctl clock optical`(CoreAudio), `idctl watch`로 0.5초 간격 폴링 |
-| PC 전원을 끄거나 HDMI 분배기 입력을 전환 | 측정하지 않음 | |
+| Optical input mode from S/PDIF to ADAT | 1 to 0 | 0.5 s polling, reflected within 0.5 s |
+| Optical input mode from ADAT to S/PDIF | 0 to 1 | 0.5 s polling, reflected within 0.5 s |
+| Clock from Internal to Optical (first run) | Stayed 1, then 0 for about 3 s, then 1 again | Written directly to the clock selector over USB; reads were up to 3 s apart, so timing and length are approximate |
+| Clock from Internal to Optical (second run) | Stayed 1 for 6 s | `idctl clock optical` (CoreAudio), polled every 0.5 s with `idctl watch` |
+| Turning the PC off or switching the HDMI splitter input | Not measured | |
 
-두 측정의 결과가 다르므로, 0이 되는 조건은 아직 알 수 없습니다. 0이 된다면 장치가 입력 클럭에 다시 동기화하는 동안일 가능성이 높습니다. 이 0을 신호가 끊긴 것으로 판단하면 Internal로 되돌아가고, 전환이 계속 반복됩니다.
+The two runs disagree, so the condition for the drop to 0 is still unknown. If it happens, it is most likely while the device resynchronizes to the incoming clock. Treating that 0 as signal loss would switch back to Internal and cause the switching to repeat.
 
-## 클럭 자동 전환 설계
+## Automatic clock switching design
 
-`idctl watch`는 장치 연결, 분리, 광 신호 상태, 클럭이 바뀔 때마다 JSON 한 줄을 출력합니다. 클럭 전환과 설정 복원은 이 출력을 읽는 스크립트가 아래 상태 머신으로 결정하며, 이 스크립트는 아직 만들지 않았습니다. 잠자기에서 깨어날 때 장치가 초기화된다면 `NSWorkspace` 알림도 받아야 합니다.
+`idctl watch` prints one JSON line whenever the device connects or disconnects, or the optical signal state or clock changes. A script that reads this output can restore settings with `idctl apply` on connection and switch the clock with `idctl clock` following the state machine below. If the device turns out to reset on wake from sleep, `NSWorkspace` notifications will also be needed.
 
 ```
-          광 신호가 2초 연속 유효
-INTERNAL ────────────────────────▶ SWITCHING (클럭을 Optical로 설정한 뒤 5초 동안 상태 값 무시)
-   ▲                                    │ 5초 경과
-   │ 광 신호가 1초 연속 무효             ▼
-   └──────────────────────────────── OPTICAL
+          optical signal valid for 2 s
+INTERNAL ───────────────────────────▶ SWITCHING (clock set to Optical; state ignored for 5 s)
+   ▲                                       │ 5 s elapsed
+   │ optical signal invalid for 1 s        ▼
+   └─────────────────────────────────── OPTICAL
 ```
 
-- Internal에서 Optical로는 2초를 기다린 뒤 전환합니다. HDMI 분배기 입력을 전환할 때처럼 잠깐 들어왔다가 끊기는 신호에는 반응하지 않기 위해서입니다.
-- Optical에서 Internal로는 1초 만에 전환합니다. Optical 상태에서 광 신호가 끊기면 Mac 소리도 멈추기 때문입니다.
-- 전환한 직후 5초 동안은 상태 값을 무시합니다. 첫 번째 측정에서 본 약 3초 동안의 0을 넘기기 위해서입니다.
-- 폴링할 때마다 실제 클럭 선택값도 읽어서, 다른 프로그램이 클럭을 바꿨다면 상태 머신을 그 값에 맞춥니다.
+- Switching from Internal to Optical waits 2 seconds, so a signal that appears only briefly, as when switching the HDMI splitter input, causes no change.
+- Switching from Optical to Internal waits only 1 second, because Mac audio stops while the clock is Optical and the signal is lost.
+- The state is ignored for 5 seconds after switching, to ride over the roughly 3-second drop seen in the first run.
+- `idctl watch` reads the actual clock selection on every poll, so if another program changes the clock, the state machine follows it.
 
-> 자동 전환 스크립트가 종료될 때는 클럭을 Internal로 되돌려야 합니다. Optical 상태로 남으면 광 신호가 없을 때 Mac 소리가 나지 않습니다.
+> Such a script must set the clock back to Internal when it exits. If the clock stays on Optical, the Mac produces no sound whenever the optical signal is absent.
 
-### 클럭은 CoreAudio로 전환합니다
+### The clock is switched through CoreAudio
 
-클럭은 CoreAudio로 전환합니다. iD14의 클럭 소스는 장치에 속한 선택형 컨트롤(`kAudioClockSourceControlClassID`)로 보고되며, 항목 이름은 `Audient Internal Clock`, `Audient Optical1 Clock`입니다. 이 컨트롤의 선택 항목을 바꾸면 장치 속성 `kAudioDevicePropertyClockSource`도 같은 값으로 바뀝니다.
+The clock is switched through CoreAudio. The iD14 reports its clock source as a selector control owned by the device (`kAudioClockSourceControlClassID`), with the items `Audient Internal Clock` and `Audient Optical1 Clock`. Changing the control's selected item also changes the device property `kAudioDevicePropertyClockSource` to the same value.
 
-- Audient iD 앱이 실행 중이지 않으면 전환한 값이 유지되고, CoreAudio와 장치가 같은 값을 보고합니다.
-- Audient iD 앱이 실행 중이면 CoreAudio로 바꾼 값을 1초 안에 앱에 저장된 값으로 되돌립니다.
-- USB로 클럭 선택기(entity 40)에 직접 쓰면 값은 유지되지만 CoreAudio가 변경을 알지 못합니다.
+- When the Audient iD app is not running, the switched value persists, and CoreAudio and the device report the same value.
+- When the Audient iD app is running, it reverts a CoreAudio change to the value stored in the app within 1 second.
+- Writing to the clock selector (entity 40) directly over USB persists, but CoreAudio does not learn of the change.
 
-### 연결할 때 복원하는 설정
+### Settings restored on connection
 
-| 설정 | 요청 | 값 |
+| Setting | Request | Value |
 |---|---|---|
-| 광 입력 모드 | `SET_CUR` entity `0x01`, selector `0x00`, int32 | `1`(S/PDIF) |
-| Digi 1, Digi 2를 Main L, R로 | `SET_CUR` entity `60`, selector `0x01`, cell `12`, `19`, int16 | `0x0000`(0dB) |
-| DAW 1, DAW 2를 Main L, R로 | cell `60`, `67` | `0x0000`(0dB) |
-| Mic 1, Mic 2를 Main L, R로 | cell `0`, `7` | `0x8000`(꺼짐) |
+| Optical input mode | `SET_CUR` entity `0x01`, selector `0x00`, int32 | `1` (S/PDIF) |
+| Digi 1, Digi 2 to Main L, R | `SET_CUR` entity `60`, selector `0x01`, cells `12`, `19`, int16 | `0x0000` (0 dB) |
+| DAW 1, DAW 2 to Main L, R | cells `60`, `67` | `0x0000` (0 dB) |
+| Mic 1, Mic 2 to Main L, R | cells `0`, `7` | `0x8000` (off) |
 
-믹서 cell 번호는 `입력 × 6 + 출력`입니다. 입력은 Mic 1~2, Digi 1~8, DAW 1~6 순서로 16개이며, Audient iD 앱의 `state.xml`에 저장된 채널 목록과 같습니다. 출력은 Main L, Main R, Cue A L, Cue A R, Cue B L, Cue B R 순서입니다. monix 문서는 iD14의 DAW 입력을 4개로 적었지만, 이 장치에서는 96개 cell을 모두 읽을 수 있었습니다.
+A mixer cell number is `input × 6 + output`. The 16 inputs are Mic 1–2, Digi 1–8 and DAW 1–6 in that order, matching the channel list stored in the Audient iD app's `state.xml`. The outputs are Main L, Main R, Cue A L, Cue A R, Cue B L and Cue B R in that order. The monix documentation lists 4 DAW inputs for the iD14, but all 96 cells could be read on this device.
 
-꺼진 send는 `0x8000`(UAC2의 -∞)이나 `0x8001`로 읽힙니다. 공장 초기값은 `0x8001`이었고, `idctl`은 send를 끌 때 `0x8000`을 씁니다. 두 값 모두 소리를 막는지는 아직 귀로 확인하지 않았습니다. 장치가 RANGE 요청에 보고하는 게인 범위는 -127~0dB, 간격 1dB이며, `idctl mixer`는 이 범위를 벗어난 값을 거부합니다. iD24와 달리 이 장치는 믹서 값을 읽을 수 있으므로, 복원한 뒤 다시 읽어서 결과를 확인할 수 있습니다.
+An off send reads as `0x8000` (UAC2's -∞) or `0x8001`. The factory default was `0x8001`, and `idctl` writes `0x8000` to turn a send off. Whether both values actually silence the send has not been checked by ear. The device reports a gain range of -127 to 0 dB in 1 dB steps for the RANGE request, and `idctl mixer` rejects values outside it. Unlike the iD24, this device lets the mixer values be read, so they can be read back after restoring to verify the result.
 
-### 장치를 요청마다 엽니다
+### The device is opened for each request
 
-macOS는 USB 장치를 한 프로세스만 열 수 있게 합니다. 그래서 `idctl`은 요청마다 IOUSBHost로 장치를 열고 바로 닫으며, 두 프로세스의 요청이 겹쳐서 열기가 실패하면 10ms 간격으로 최대 20번 다시 시도합니다. `idctl watch`가 0.5초 간격으로 폴링하는 동안 다른 `idctl` 명령을 40번 실행했을 때 실패는 없었습니다. Audient iD 앱은 장치를 계속 열어 두므로, 앱이 실행 중이면 `idctl`은 장치를 열 수 없습니다.
+macOS lets only one process open a USB device at a time. `idctl` therefore opens the device through IOUSBHost for each request and closes it right away; if two processes' requests collide and the open fails, it retries up to 20 times at 10 ms intervals. While `idctl watch` polled every 0.5 seconds, 40 other `idctl` commands all succeeded. The Audient iD app keeps the device open, so `idctl` cannot open it while the app runs.
 
-## 확인하지 못한 것
+## Not yet verified
 
-- Audient 전용 프로토콜은 monix가 리버스 엔지니어링한 것입니다. 이 장치에서 직접 확인한 것은 광 입력 모드와 믹서입니다.
-- PC 전원을 끄는 경우와 HDMI 분배기 입력을 전환하는 경우에 광 신호가 얼마나 오래 끊기는지 측정하지 않았습니다. 결과에 따라 대기 시간을 조정해야 할 수 있습니다.
-- 잠자기에서 깨어날 때 장치가 초기화되는지 확인하지 않았습니다.
+- The Audient-specific protocol was reverse-engineered by monix. Of it, only the optical input mode and the mixer have been verified on this device.
+- How long the optical signal drops when the PC is turned off or the HDMI splitter input is switched has not been measured. The wait times may need adjusting based on the result.
+- Whether the device resets on wake from sleep has not been checked.
 
-## 참고 자료
+## References
 
 - monix: <https://github.com/sKuhLight/monix> (`docs/PROTOCOL.md`, `docs/DEVICES.md`, `app/main.cpp`)
 - MixiD: <https://github.com/TheOnlyJoey/MixiD>
