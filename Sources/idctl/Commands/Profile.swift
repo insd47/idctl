@@ -36,9 +36,11 @@ struct Save: ParsableCommand {
             }
         }
 
+        let url = URL(fileURLWithPath: path)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(Profile(opticalMode: mode, sends: sends)).write(to: URL(fileURLWithPath: path))
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encoder.encode(Profile(opticalMode: mode, sends: sends)).write(to: url)
     }
 }
 
