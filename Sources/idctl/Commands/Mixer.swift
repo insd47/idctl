@@ -2,18 +2,18 @@ import ArgumentParser
 
 struct Mixer: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "믹서에서 소리가 나가는 send를 표시하거나, send 하나의 게인을 바꿉니다.",
-        discussion: "게인은 dB 단위이며, off는 send를 끕니다. 예: idctl mixer digi1 main-left -6"
+        abstract: "Show the mixer sends that are on, or set the gain of one send.",
+        discussion: "Gain is in dB, and off turns the send off. Example: idctl mixer digi1 main-left -6"
     )
 
-    @Argument(help: "입력 채널")
+    @Argument(help: "Input channel")
     var input: ID14.MixerInput?
 
-    @Argument(help: "출력 버스")
+    @Argument(help: "Output bus")
     var output: ID14.MixerOutput?
 
     // 음수 게인(-6)이 옵션으로 해석되지 않도록, 남은 인자를 그대로 받습니다.
-    @Argument(parsing: .allUnrecognized, help: "게인(dB) 또는 off")
+    @Argument(parsing: .allUnrecognized, help: "Gain in dB, or off")
     var gain: [String] = []
 
     func run() throws {
@@ -29,8 +29,8 @@ struct Mixer: ParsableCommand {
         } else if let value = Double(gain), let range = try device.mixerGainRange(), range.contains(value) {
             decibels = value
         } else {
-            let range = try device.mixerGainRange().map { "\(Int($0.lowerBound))~\(Int($0.upperBound))" } ?? "장치 범위"
-            throw ValidationError("게인은 \(range) dB 사이의 숫자나 off여야 합니다")
+            let range = try device.mixerGainRange().map { "\(Int($0.lowerBound)) to \(Int($0.upperBound))" } ?? "the device range"
+            throw ValidationError("Gain must be a number within \(range) dB, or off")
         }
         try device.setMixerGain(decibels, from: input, to: output)
     }

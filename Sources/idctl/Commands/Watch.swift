@@ -3,14 +3,14 @@ import Foundation
 
 struct Watch: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "장치 연결, 광 신호, 클럭이 바뀔 때마다 JSON 한 줄을 출력합니다.",
+        abstract: "Print one JSON line whenever the connection, optical signal or clock changes.",
         discussion: """
-            광 신호 상태는 장치가 알림을 보내지 않아서 주기적으로 읽습니다. 장치를 연결하면 현재 상태를 먼저 출력합니다.
-            출력 예: {"event":"attached"} {"event":"optical","locked":true} {"event":"clock","source":"internal"} {"event":"detached"}
+            The device sends no notifications for the optical signal, so it is polled. On connection, the current state is printed first.
+            Example output: {"event":"attached"} {"event":"optical","locked":true} {"event":"clock","source":"internal"} {"event":"detached"}
             """
     )
 
-    @Option(help: "광 신호와 클럭을 읽는 간격(초)")
+    @Option(help: "Seconds between reads of the optical signal and clock")
     var interval: Double = 0.5
 
     func run() throws {

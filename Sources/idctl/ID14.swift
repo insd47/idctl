@@ -115,5 +115,5 @@ struct ID14 {
 }
 
 struct NotConnected: Error, CustomStringConvertible {
-    let description = "Audient iD14 MkII가 연결되어 있지 않습니다"
+    let description = "No Audient iD14 MkII is connected"
 }

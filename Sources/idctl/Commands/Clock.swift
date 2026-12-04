@@ -3,10 +3,10 @@ import CoreAudio
 
 struct Clock: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "클럭 소스를 표시하거나 바꿉니다."
+        abstract: "Show or set the clock source."
     )
 
-    @Argument(help: "바꿀 클럭 소스. 생략하면 현재 값을 표시합니다.")
+    @Argument(help: "Clock source to set. Omit to show the current one.")
     var source: ID14.ClockSource?
 
     func run() throws {
@@ -23,7 +23,7 @@ struct Clock: ParsableCommand {
 
         let label = source == .internal ? "Internal" : "Optical"
         guard let item = try control.availableItems.first(where: { try control.selectorItemName(fromID: $0).contains(label) })
-        else { throw ValidationError("CoreAudio에서 \(label) 클럭 소스를 찾지 못했습니다") }
+        else { throw ValidationError("CoreAudio reports no \(label) clock source") }
         try control.setSelectedItems([item])
     }
 }

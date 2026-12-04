@@ -2,10 +2,10 @@ import ArgumentParser
 
 struct OpticalMode: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "광 입력 모드(ADAT, S/PDIF)를 표시하거나 바꿉니다."
+        abstract: "Show or set the optical input mode (ADAT or S/PDIF)."
     )
 
-    @Argument(help: "바꿀 광 입력 모드. 생략하면 현재 값을 표시합니다.")
+    @Argument(help: "Optical input mode to set. Omit to show the current one.")
     var mode: ID14.OpticalMode?
 
     func run() throws {

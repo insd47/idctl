@@ -3,7 +3,7 @@ import CoreAudio
 
 struct Status: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "샘플레이트, 클럭, 광 입력, 메인 믹스 상태를 표시합니다."
+        abstract: "Show the sample rate, clock, optical input and main mix."
     )
 
     func run() throws {

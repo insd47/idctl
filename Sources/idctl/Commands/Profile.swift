@@ -16,16 +16,16 @@ struct Profile: Codable {
 
 struct Save: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "현재 광 입력 모드와 믹서 설정을 프로필 파일로 저장합니다."
+        abstract: "Save the current optical input mode and mixer to a profile file."
     )
 
-    @Argument(help: "저장할 JSON 파일 경로")
+    @Argument(help: "Path of the JSON file to write")
     var path: String
 
     func run() throws {
         let device = try ID14.connect()
         guard let mode = try device.opticalInputMode() else {
-            throw ValidationError("광 입력 모드를 읽지 못했습니다")
+            throw ValidationError("Could not read the optical input mode")
         }
 
         var sends: [Profile.Send] = []
@@ -46,10 +46,10 @@ struct Save: ParsableCommand {
 
 struct Apply: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "프로필 파일의 광 입력 모드와 믹서 설정을 장치에 적용합니다."
+        abstract: "Apply the optical input mode and mixer from a profile file to the device."
     )
 
-    @Argument(help: "적용할 JSON 파일 경로")
+    @Argument(help: "Path of the JSON file to apply")
     var path: String
 
     func run() throws {
