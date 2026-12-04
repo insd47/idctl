@@ -14,10 +14,12 @@ A command-line tool that controls an Audient iD14 MkII on macOS without the Audi
 
 ```sh
 swift build -c release
-cp .build/release/idctl ~/.local/bin/
+install -m 755 .build/release/idctl ~/.local/bin/
 ```
 
 Any other folder on your `PATH` works in place of `~/.local/bin`.
+
+> Update an installed binary with `install`, not `cp`. Copying over an existing executable invalidates its code signature, and macOS then kills it on launch.
 
 ## Usage
 
