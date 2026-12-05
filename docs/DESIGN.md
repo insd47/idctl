@@ -76,6 +76,12 @@ A mixer cell number is `input × 6 + output`. The 16 inputs are Mic 1–2, Digi 
 
 An off send reads as `0x8000` (UAC2's -∞) or `0x8001`. The factory default was `0x8001`, and `idctl` writes `0x8000` to turn a send off. Whether both values actually silence the send has not been checked by ear. The device reports a gain range of -127 to 0 dB in 1 dB steps for the RANGE request, and `idctl mixer` rejects values outside it. Unlike the iD24, this device lets the mixer values be read, so they can be read back after restoring to verify the result.
 
+### Monitor volume
+
+The monitor volume that the front knob controls is the Audient-specific control at entity `0x36`, selector `0x12`, read and written as an int16 in 1/256 dB. The device answers a RANGE request with the current value instead of a range, so `idctl volume` accepts -128 to 0 dB, the `0x8000` to `0xFFFF` span monix uses for this control. The value read back followed the knob (-34 dB, then -22 dB after it was turned), and a write of -24 dB read back as -24 dB. Whether the speaker level changed with the write has not been checked by ear.
+
+macOS reports no volume or mute control for the iD14's output, so the menu bar volume and the volume keys cannot change it.
+
 ### The device is opened for each request
 
 macOS lets only one process open a USB device at a time. `idctl` therefore opens the device through IOUSBHost for each request and closes it right away; if two processes' requests collide and the open fails, it retries up to 20 times at 10 ms intervals. While `idctl watch` polled every 0.5 seconds, 40 other `idctl` commands all succeeded. The Audient iD app keeps the device open, so `idctl` cannot open it while the app runs.

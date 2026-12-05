@@ -47,6 +47,7 @@ struct ID14 {
         static let clockSelector: UInt8 = 40
         static let opticalClock: UInt8 = 44
         static let mixer: UInt8 = 60
+        static let monitor: UInt8 = 0x36
     }
 
     let control: ControlInterface
@@ -101,6 +102,18 @@ struct ID14 {
             entity: Entity.mixer, selector: 0x01, channel: cell(input, output),
             data: withUnsafeBytes(of: raw.littleEndian, Array.init)
         )
+    }
+
+    // 본체 노브가 조절하는 모니터 볼륨입니다. Audient 전용 제어이며, 이 장치는 RANGE 요청에 범위를 보고하지 않습니다.
+    func monitorVolume() throws -> Double? {
+        let bytes = try control.get(entity: Entity.monitor, selector: 0x12, length: 2)
+        guard bytes.count == 2 else { return nil }
+        return decibels(bytes[0], bytes[1])
+    }
+
+    func setMonitorVolume(_ volume: Double) throws {
+        let raw = Int16((volume * 256).rounded())
+        try control.set(entity: Entity.monitor, selector: 0x12, data: withUnsafeBytes(of: raw.littleEndian, Array.init))
     }
 
     private func cell(_ input: MixerInput, _ output: MixerOutput) -> UInt8 {

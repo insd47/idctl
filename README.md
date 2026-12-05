@@ -24,12 +24,15 @@ Any other folder on your `PATH` works in place of `~/.local/bin`.
 ## Usage
 
 ```sh
-# Show the sample rate, clock, optical input and main mix
+# Show the sample rate, clock, optical input, monitor volume and main mix
 idctl status
 
 # Receive S/PDIF on the optical input and lock the clock to it
 idctl optical-mode spdif
 idctl clock optical
+
+# Set the monitor volume that the front knob controls, in dB from -128 to 0
+idctl volume -30
 
 # Send the optical input (Digi 1, 2) to the main outputs at 0 dB; "off" turns a send off
 idctl mixer digi1 main-left 0
