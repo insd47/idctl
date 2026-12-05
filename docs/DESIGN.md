@@ -78,7 +78,7 @@ An off send reads as `0x8000` (UAC2's -∞) or `0x8001`. The factory default was
 
 ### Monitor volume
 
-The monitor volume that the front knob controls is the Audient-specific control at entity `0x36`, selector `0x12`, read and written as an int16 in 1/256 dB. The device answers a RANGE request with the current value instead of a range, so `idctl volume` accepts -128 to 0 dB, the `0x8000` to `0xFFFF` span monix uses for this control. The value read back followed the knob (-34 dB, then -22 dB after it was turned), and a write of -24 dB read back as -24 dB. Whether the speaker level changed with the write has not been checked by ear.
+The monitor volume that the front knob controls is the Audient-specific control at entity `0x36`, selector `0x12`, read and written as an int16 in 1/256 dB. The device answers a RANGE request with the current value instead of a range, so `idctl volume` accepts -128 to 0 dB, the `0x8000` to `0xFFFF` span monix uses for this control. The value read back followed the knob (-34 dB, then -22 dB after it was turned), and a write of -24 dB read back as -24 dB. The speaker level changes as soon as the value is written.
 
 macOS reports no volume or mute control for the iD14's output, so the menu bar volume and the volume keys cannot change it.
 
