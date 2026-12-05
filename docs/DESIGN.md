@@ -55,13 +55,15 @@ INTERNAL ───────────────────────�
 
 > The daemon sets the clock back to Internal when it exits. If the clock stays on Optical, the Mac produces no sound whenever the optical signal is absent.
 
-### The clock is switched through CoreAudio
+### The clock is switched over USB, not CoreAudio
 
-The clock is switched through CoreAudio. The iD14 reports its clock source as a selector control owned by the device (`kAudioClockSourceControlClassID`), with the items `Audient Internal Clock` and `Audient Optical1 Clock`. Changing the control's selected item also changes the device property `kAudioDevicePropertyClockSource` to the same value.
+The clock is switched by writing the pin number (1 Internal, 2 Optical) to the clock selector, entity 40, over USB.
 
-- When the Audient iD app is not running, the switched value persists, and CoreAudio and the device report the same value.
-- When the Audient iD app is running, it reverts a CoreAudio change to the value stored in the app within 1 second.
-- Writing to the clock selector (entity 40) directly over USB persists, but CoreAudio does not learn of the change.
+Switching through CoreAudio looked better at first, because CoreAudio and the device then report the same value. The iD14 reports its clock source as a selector control owned by the device (`kAudioClockSourceControlClassID`), with the items `Audient Internal Clock` and `Audient Optical1 Clock`. But each time the clock changed to Optical through CoreAudio at runtime, macOS removed the iD14's audio streams: CoreAudio listed 0 input and 0 output streams, and system_profiler listed no channels, so the Mac could not play through the iD14 until the clock returned to Internal. This repeated on every attempt, with or without audio playing. The streams were present when coreaudiod started while the clock was already Optical.
+
+Writing the clock selector over USB kept the streams. Over seven switches during playback, an IO proc on the iD14 ran 90 to 98 cycles every second without a gap, and the music played without a break. The cost is that CoreAudio does not learn of the change and keeps reporting Internal; `idctl clock` reads the device instead.
+
+- When the Audient iD app is running, it reverts a CoreAudio clock change to the value stored in the app within 1 second.
 
 ### Settings restored on connection
 

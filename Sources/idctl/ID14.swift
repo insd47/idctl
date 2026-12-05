@@ -59,10 +59,15 @@ struct ID14 {
         return ID14(control: control)
     }
 
-    // 클럭은 CoreAudio로 바꾸지만, 읽을 때는 장치에 묻습니다. USB로 직접 바뀐 값은 CoreAudio가 알지 못하기 때문입니다.
     func clockSource() throws -> ClockSource? {
         let bytes = try control.get(entity: Entity.clockSelector, selector: 0x01, length: 1)
         return ClockSource.allCases.first { [$0.pin] == bytes }
+    }
+
+    // CoreAudio로 Optical을 고르면 macOS가 iD14의 오디오 스트림을 없애서 Mac 소리가 나지 않으므로, 클럭 선택기에 직접 씁니다.
+    // 그 대가로 CoreAudio는 바뀐 클럭을 모르고 Internal로 표시합니다.
+    func selectClock(_ source: ClockSource) throws {
+        try control.set(entity: Entity.clockSelector, selector: 0x01, data: [source.pin])
     }
 
     func opticalClockIsValid() throws -> Bool {
