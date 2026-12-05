@@ -20,7 +20,7 @@ Polling costs are negligible.
 - 50 rounds of opening the device through IOUSBHost, reading once and closing took 0.24 ms on average and 0.57 ms at most.
 - Reads succeeded while `usbaudiod` held the audio interface. Whether they cause audible dropouts during playback has not been checked by ear.
 
-The monix documentation warns that reading meters per channel at high rates resets the device. Polling one request every 0.5 seconds does not fall under that warning.
+The monix documentation warns that reading meters per channel at high rates resets the device. Polling two requests every 0.25 seconds, as `idctl daemon` does, does not fall under that warning.
 
 Device connection and disconnection can be received through IOKit matching notifications. Reconnecting the device returns the mixer and optical input mode to factory defaults, so settings must be restored when the connection notification arrives.
 
@@ -38,7 +38,7 @@ The two runs disagree, so the condition for the drop to 0 is still unknown. If i
 
 ## Automatic clock switching design
 
-`idctl watch` prints one JSON line whenever the device connects or disconnects, or the optical signal state or clock changes. A script that reads this output can restore settings with `idctl apply` on connection and switch the clock with `idctl clock` following the state machine below. If the device turns out to reset on wake from sleep, `NSWorkspace` notifications will also be needed.
+`idctl daemon` receives connection notifications and polls the optical signal state and clock every 0.25 seconds. It applies the profile on connection and, when the profile's clock mode is `auto`, switches the clock with the state machine below. The mode lives in the profile because the device only knows internal and optical; the daemon watches the profile's folder and reloads it on change. If the device turns out to reset on wake from sleep, `NSWorkspace` notifications will also be needed.
 
 ```
           optical signal valid for 2 s
@@ -53,7 +53,7 @@ INTERNAL ───────────────────────�
 - The state is ignored for 5 seconds after switching, to ride over the roughly 3-second drop seen in the first run.
 - `idctl watch` reads the actual clock selection on every poll, so if another program changes the clock, the state machine follows it.
 
-> Such a script must set the clock back to Internal when it exits. If the clock stays on Optical, the Mac produces no sound whenever the optical signal is absent.
+> The daemon sets the clock back to Internal when it exits. If the clock stays on Optical, the Mac produces no sound whenever the optical signal is absent.
 
 ### The clock is switched through CoreAudio
 
@@ -84,7 +84,7 @@ macOS reports no volume or mute control for the iD14's output, so the menu bar v
 
 ### The device is opened for each request
 
-macOS lets only one process open a USB device at a time. `idctl` therefore opens the device through IOUSBHost for each request and closes it right away; if two processes' requests collide and the open fails, it retries up to 20 times at 10 ms intervals. While `idctl watch` polled every 0.5 seconds, 40 other `idctl` commands all succeeded. The Audient iD app keeps the device open, so `idctl` cannot open it while the app runs.
+macOS lets only one process open a USB device at a time. `idctl` therefore opens the device through IOUSBHost for each request and closes it right away; if two processes' requests collide and the open fails, it retries up to 20 times at 10 ms intervals. While `idctl watch` polled every 0.5 seconds, 40 other `idctl` commands all succeeded, and while `idctl daemon` polled every 0.25 seconds, 20 `idctl volume` calls all succeeded. The Audient iD app keeps the device open, so `idctl` cannot open it while the app runs.
 
 ## Not yet verified
 

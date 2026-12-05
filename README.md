@@ -31,6 +31,9 @@ idctl status
 idctl optical-mode spdif
 idctl clock optical
 
+# Follow the optical signal: optical while it is locked, internal otherwise (needs the daemon below)
+idctl clock auto
+
 # Set the monitor volume that the front knob controls, in dB from -128 to 0
 idctl volume -30
 
@@ -38,9 +41,9 @@ idctl volume -30
 idctl mixer digi1 main-left 0
 idctl mixer digi2 main-right 0
 
-# Save the optical input mode and mixer, then apply them again after reconnecting the device
-idctl save ~/.config/idctl/default.json
-idctl apply ~/.config/idctl/default.json
+# Save the optical input mode and mixer to ~/.config/idctl/default.json, then apply them again
+idctl save
+idctl apply
 
 # Print one JSON line whenever the connection, optical signal or clock changes
 idctl watch
@@ -48,7 +51,21 @@ idctl watch
 
 Run `idctl help <command>` for each command's arguments.
 
-When the device is reconnected, its mixer and optical input mode return to factory defaults. Run `idctl apply` after each connection to restore them.
+The profile, `~/.config/idctl/default.json` by default, holds the optical input mode, the mixer and the clock mode. `idctl save` keeps the clock mode already in the file, because the device cannot report it.
+
+## Running in the background
+
+When the device is reconnected, its mixer and optical input mode return to factory defaults. `idctl daemon` applies the profile whenever the device connects, and switches the clock when the clock mode is `auto`: to optical once the optical signal has been locked for 2 seconds, back to internal once it has been lost for 1 second, ignoring losses for 5 seconds after switching to optical.
+
+```sh
+# Run `idctl daemon` at login as a LaunchAgent, using this binary's path
+idctl service install
+
+# Stop it and remove the LaunchAgent
+idctl service uninstall
+```
+
+The daemon reads the profile again whenever it changes, so `idctl clock` and `idctl save` take effect without a restart. Logs go to `~/Library/Logs/idctl.log`. When it stops, it sets the clock back to internal if `auto` had switched it to optical, so the Mac keeps playing without an optical signal.
 
 ## Layout
 
@@ -56,6 +73,8 @@ When the device is reconnected, its mixer and optical input mode return to facto
 Sources/idctl/
 ├── Idctl.swift          # Command list
 ├── ID14.swift           # iD14 MkII controls and their USB requests
+├── Profile.swift        # Saved settings and clock mode
+├── DeviceMonitor.swift  # Connection notifications and polling
 ├── Commands/            # One file per command
 ├── CoreAudio/           # Sample rate and clock source (CoreAudio)
 └── USB/                 # USB control requests and device notifications (IOUSBHost, IOKit)

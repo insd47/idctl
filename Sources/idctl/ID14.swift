@@ -130,3 +130,7 @@ struct ID14 {
 struct NotConnected: Error, CustomStringConvertible {
     let description = "No Audient iD14 MkII is connected"
 }
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+}

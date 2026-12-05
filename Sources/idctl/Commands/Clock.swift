@@ -1,29 +1,39 @@
 import ArgumentParser
-import CoreAudio
+import Foundation
 
 struct Clock: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Show or set the clock source."
+        abstract: "Show or set the clock mode.",
+        discussion: """
+            internal and optical set the clock right away. auto lets `idctl daemon` switch to optical while the optical \
+            input carries a signal and back to internal when it is lost. The mode is stored in the profile.
+            """
     )
 
-    @Argument(help: "Clock source to set. Omit to show the current one.")
-    var source: ID14.ClockSource?
+    @Argument(help: "Clock mode to set. Omit to show the mode and the current clock.")
+    var mode: Profile.ClockMode?
+
+    @Option(help: "Profile that stores the clock mode", transform: { URL(fileURLWithPath: $0) })
+    var profile: URL = Profile.defaultURL
 
     func run() throws {
         let device = try ID14.connect()
-        guard let source else {
-            print(try device.clockSource()?.rawValue ?? "unknown")
+        let stored = try? Profile.load(from: profile)
+
+        guard let mode else {
+            let current = try device.clockSource()?.rawValue ?? "unknown"
+            print(stored?.clock.map { "\($0.rawValue) (\(current))" } ?? current)
             return
         }
 
-        // CoreAudio로 바꿔야 macOS가 표시하는 클럭과 장치의 값이 어긋나지 않습니다.
-        guard let control = try AudioHardwareDevice.find(vendorID: ID14.vendorID, productID: ID14.productID)?
-            .clockSourceControl
-        else { throw NotConnected() }
-
-        let label = source == .internal ? "Internal" : "Optical"
-        guard let item = try control.availableItems.first(where: { try control.selectorItemName(fromID: $0).contains(label) })
-        else { throw ValidationError("CoreAudio reports no \(label) clock source") }
-        try control.setSelectedItems([item])
+        if let source = mode.fixedSource {
+            try device.selectClock(source)
+        }
+        if var stored {
+            stored.clock = mode
+            try stored.write(to: profile)
+        } else if mode == .auto {
+            throw ValidationError("auto is stored in the profile, but \(profile.path) does not exist. Run `idctl save` first.")
+        }
     }
 }

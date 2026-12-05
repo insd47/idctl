@@ -11,73 +11,43 @@ struct Watch: ParsableCommand {
     )
 
     @Option(help: "Seconds between reads of the optical signal and clock")
-    var interval: Double = 0.5
+    var interval: Double = 0.25
 
     func run() throws {
         setvbuf(stdout, nil, _IOLBF, 0)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
+        let emit = { (event: Event) in print(String(decoding: try! encoder.encode(event), as: UTF8.self)) }
 
-        let watcher = MainActor.assumeIsolated {
-            Watcher(interval: interval) { event in
-                print(String(decoding: try! encoder.encode(event), as: UTF8.self))
+        var locked: Bool?
+        var clock: ID14.ClockSource?
+        let monitor = MainActor.assumeIsolated {
+            DeviceMonitor(interval: interval) { update in
+                switch update {
+                case .attached:
+                    locked = nil
+                    clock = nil
+                    emit(Event(event: "attached"))
+                case .detached:
+                    emit(Event(event: "detached"))
+                case let .polled(_, opticalLocked, source):
+                    if let opticalLocked, opticalLocked != locked {
+                        locked = opticalLocked
+                        emit(Event(event: "optical", locked: opticalLocked))
+                    }
+                    if let source, source != clock {
+                        clock = source
+                        emit(Event(event: "clock", source: source.rawValue))
+                    }
+                }
             }
         }
-        withExtendedLifetime(watcher) { CFRunLoopRun() }
+        withExtendedLifetime(monitor) { CFRunLoopRun() }
     }
 }
 
-struct Event: Encodable {
+private struct Event: Encodable {
     let event: String
     var locked: Bool?
     var source: String?
-}
-
-@MainActor
-private final class Watcher {
-    private let onEvent: (Event) -> Void
-    private var notifications: DeviceNotifications?
-    private var timer: Timer?
-    private var device: ID14?
-    private var locked: Bool?
-    private var clock: ID14.ClockSource?
-
-    init(interval: Double, onEvent: @escaping (Event) -> Void) {
-        self.onEvent = onEvent
-        notifications = DeviceNotifications(vendorID: ID14.vendorID, productID: ID14.productID, runLoop: CFRunLoopGetMain()) {
-            [unowned self] isAttached in
-            MainActor.assumeIsolated { isAttached ? self.attach() : self.detach() }
-        }
-
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [unowned self] _ in
-            MainActor.assumeIsolated { self.poll() }
-        }
-    }
-
-    private func attach() {
-        device = try? ID14.connect()
-        locked = nil
-        clock = nil
-        onEvent(Event(event: "attached"))
-        poll()
-    }
-
-    private func detach() {
-        device = nil
-        onEvent(Event(event: "detached"))
-    }
-
-    // 장치가 막 연결되었거나 분리되는 중이면 읽기가 실패할 수 있습니다. 다음 주기에 다시 읽습니다.
-    private func poll() {
-        guard let device else { return }
-
-        if let value = try? device.opticalClockIsValid(), value != locked {
-            locked = value
-            onEvent(Event(event: "optical", locked: value))
-        }
-        if let value = try? device.clockSource(), value != clock {
-            clock = value
-            onEvent(Event(event: "clock", source: value.rawValue))
-        }
-    }
 }
