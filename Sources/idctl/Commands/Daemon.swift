@@ -54,6 +54,9 @@ private final class Keeper {
     private var locked: Bool?
     private var lockedSince = Date.distantPast
     private var holdUntil = Date.distantPast
+    // 연결 직후에는 장치나 CoreAudio가 아직 준비되지 않아 적용이 실패할 수 있어서, 성공할 때까지 다시 시도합니다.
+    private let restoreRetryDelay: TimeInterval = 2
+    private var restoreRetryAt: Date?
 
     init(profileURL: URL, interval: Double) {
         self.profileURL = profileURL
@@ -78,8 +81,12 @@ private final class Keeper {
             restore(device)
         case .detached:
             device = nil
+            restoreRetryAt = nil
             log("detached")
         case let .polled(device, opticalLocked, source):
+            if let restoreRetryAt, Date() >= restoreRetryAt {
+                restore(device)
+            }
             if let source { clock = source }
             if let opticalLocked, opticalLocked != locked {
                 locked = opticalLocked
@@ -96,9 +103,14 @@ private final class Keeper {
         }
         do {
             try profile.apply(to: device)
-            log("applied \(profileURL.path)")
+            log(restoreRetryAt == nil ? "applied \(profileURL.path)" : "applied \(profileURL.path) after retrying")
+            restoreRetryAt = nil
         } catch {
-            log("could not apply the profile: \(error)")
+            // 장치가 계속 응답하지 않으면 2초마다 실패하므로, 처음 실패만 기록합니다.
+            if restoreRetryAt == nil {
+                log("could not apply the profile, retrying every \(Int(restoreRetryDelay)) s: \(error)")
+            }
+            restoreRetryAt = Date().addingTimeInterval(restoreRetryDelay)
         }
     }
 

@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 
 // 장치를 다시 연결하면 공장 초기값으로 돌아가는 설정과, 클럭을 고르는 방식입니다.
@@ -24,6 +25,8 @@ struct Profile: Codable {
 
     // 없으면 클럭을 건드리지 않습니다.
     var clock: ClockMode?
+    // 없으면 샘플레이트를 건드리지 않습니다. 다시 연결한 장치는 44100Hz로 시작합니다.
+    var sampleRateHz: Int?
     var opticalMode: ID14.OpticalMode
     // 목록에 없는 send는 꺼집니다.
     var sends: [Send]
@@ -48,7 +51,8 @@ struct Profile: Codable {
                 sends.append(Send(input: input, output: output, gainDB: gain))
             }
         }
-        return Profile(clock: nil, opticalMode: mode, sends: sends)
+        let sampleRate = try AudioHardwareDevice.find(vendorID: ID14.vendorID, productID: ID14.productID)?.nominalSampleRate
+        return Profile(clock: nil, sampleRateHz: sampleRate.map { Int($0) }, opticalMode: mode, sends: sends)
     }
 
     func write(to url: URL) throws {
@@ -60,6 +64,15 @@ struct Profile: Codable {
 
     // auto 클럭은 idctl daemon이 광 신호를 보며 고르므로 여기서는 고정된 클럭만 적용합니다.
     func apply(to device: ID14) throws {
+        if let sampleRateHz {
+            // 장치가 막 연결되었으면 CoreAudio가 아직 장치를 모를 수 있습니다. 호출하는 쪽이 다시 시도합니다.
+            guard let audio = try AudioHardwareDevice.find(vendorID: ID14.vendorID, productID: ID14.productID) else {
+                throw Failure(description: "CoreAudio does not list the iD14 yet")
+            }
+            if try audio.nominalSampleRate != Double(sampleRateHz) {
+                try audio.setNominalSampleRate(Double(sampleRateHz))
+            }
+        }
         try device.setOpticalInputMode(opticalMode)
         for input in ID14.MixerInput.allCases {
             for output in ID14.MixerOutput.allCases {

@@ -22,7 +22,7 @@ Polling costs are negligible.
 
 The monix documentation warns that reading meters per channel at high rates resets the device. Polling two requests every 0.25 seconds, as `idctl daemon` does, does not fall under that warning.
 
-Device connection and disconnection can be received through IOKit matching notifications. Reconnecting the device returns the mixer and optical input mode to factory defaults, so settings must be restored when the connection notification arrives.
+Device connection and disconnection can be received through IOKit matching notifications. Reconnecting the device returns the sample rate (to 44.1 kHz), the mixer and the optical input mode to factory defaults, so settings must be restored when the connection notification arrives. Right after a connection, CoreAudio may not list the device yet and the device may not answer, so the daemon retries a failed restore every 2 seconds until it succeeds. Once, after the device had been disconnected for three days, it answered no control request at all until it was unplugged and plugged in again; retrying does not help in that case.
 
 ## The optical signal state may drop to 0 right after a clock change
 
@@ -69,6 +69,7 @@ Writing the clock selector over USB kept the streams. Over seven switches during
 
 | Setting | Request | Value |
 |---|---|---|
+| Sample rate | CoreAudio `kAudioDevicePropertyNominalSampleRate` | 48000 |
 | Optical input mode | `SET_CUR` entity `0x01`, selector `0x00`, int32 | `1` (S/PDIF) |
 | Digi 1, Digi 2 to Main L, R | `SET_CUR` entity `60`, selector `0x01`, cells `12`, `19`, int16 | `0x0000` (0 dB) |
 | DAW 1, DAW 2 to Main L, R | cells `60`, `67` | `0x0000` (0 dB) |

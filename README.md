@@ -41,7 +41,7 @@ idctl volume -30
 idctl mixer digi1 main-left 0
 idctl mixer digi2 main-right 0
 
-# Save the optical input mode and mixer to ~/.config/idctl/default.json, then apply them again
+# Save the sample rate, optical input mode and mixer to ~/.config/idctl/default.json, then apply them again
 idctl save
 idctl apply
 
@@ -51,11 +51,11 @@ idctl watch
 
 Run `idctl help <command>` for each command's arguments.
 
-The profile, `~/.config/idctl/default.json` by default, holds the optical input mode, the mixer and the clock mode. `idctl save` keeps the clock mode already in the file, because the device cannot report it.
+The profile, `~/.config/idctl/default.json` by default, holds the sample rate, the optical input mode, the mixer and the clock mode. `idctl save` keeps the clock mode already in the file, because the device cannot report it.
 
 ## Running in the background
 
-When the device is reconnected, its mixer and optical input mode return to factory defaults. `idctl daemon` applies the profile whenever the device connects, and switches the clock when the clock mode is `auto`: to optical once the optical signal has been locked for 2 seconds, back to internal once it has been lost for 1 second, ignoring losses for 5 seconds after switching to optical.
+When the device is reconnected, it returns to factory defaults: 44.1 kHz, ADAT optical input and an empty mixer. `idctl daemon` applies the profile whenever the device connects, retrying every 2 seconds until the device answers, and switches the clock when the clock mode is `auto`: to optical once the optical signal has been locked for 2 seconds, back to internal once it has been lost for 1 second, ignoring losses for 5 seconds after switching to optical.
 
 ```sh
 # Run `idctl daemon` at login as a LaunchAgent, using this binary's path
