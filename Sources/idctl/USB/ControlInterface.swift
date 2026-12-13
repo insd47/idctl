@@ -41,6 +41,13 @@ final class ControlInterface {
         )
     }
 
+    // 케이블을 뽑았다 꽂은 것처럼 장치를 다시 연결시킵니다. 장치는 분리됐다가 다시 나타납니다.
+    func reset() throws {
+        let device = try open()
+        defer { device.destroy() }
+        try device.reset()
+    }
+
     @discardableResult
     private func send(
         requestType: UInt8, request: Request, entity: UInt8, selector: UInt8, channel: UInt8, data: NSMutableData

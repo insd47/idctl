@@ -116,6 +116,11 @@ struct ID14 {
         return decibels(bytes[0], bytes[1])
     }
 
+    // 다시 연결된 뒤 USB 제어 요청에 응답하지 않는 일이 두 번 있었고, 두 번 모두 USB 리셋이나 재연결로 풀렸습니다.
+    func reset() throws {
+        try control.reset()
+    }
+
     func setMonitorVolume(_ volume: Double) throws {
         let raw = Int16((volume * 256).rounded())
         try control.set(entity: Entity.monitor, selector: 0x12, data: withUnsafeBytes(of: raw.littleEndian, Array.init))

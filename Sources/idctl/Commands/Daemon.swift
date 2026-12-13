@@ -1,4 +1,5 @@
 import ArgumentParser
+import CoreAudio
 import Foundation
 
 struct Daemon: ParsableCommand {
@@ -57,6 +58,23 @@ private final class Keeper {
     // 연결 직후에는 장치나 CoreAudio가 아직 준비되지 않아 적용이 실패할 수 있어서, 성공할 때까지 다시 시도합니다.
     private let restoreRetryDelay: TimeInterval = 2
     private var restoreRetryAt: Date?
+    private var restoredSinceAttach = false
+
+    // 적용이 성공해도 CoreAudio가 장치를 다시 만들면서 샘플레이트가 44.1kHz로 돌아간 적이 있어서, 잠시 뒤 다시 확인합니다.
+    private let sampleRateCheckDelay: TimeInterval = 5
+    private var sampleRateCheckAt: Date?
+    private var sampleRateChecks = 0
+
+    // 다시 연결된 장치가 USB 제어 요청에 응답하지 않으면 USB 리셋으로 다시 연결시킵니다. 리셋이 반복되지 않도록 간격을 둡니다.
+    private let unresponsiveLimit: TimeInterval = 4
+    private let resetInterval: TimeInterval = 60
+    private var unresponsiveSince: Date?
+    private var lastReset = Date.distantPast
+    // Audient iD 앱처럼 다른 프로그램이 장치를 붙잡고 있으면 리셋도 실패하므로, 연결마다 한 번만 기록합니다.
+    private var resetFailureLogged = false
+
+    // 장치는 다시 연결되면 볼륨을 끈 상태로 시작하므로, 마지막 볼륨을 기억했다가 되돌립니다.
+    private let volumeKey = "lastMonitorVolumeDB"
 
     init(profileURL: URL, interval: Double) {
         self.profileURL = profileURL
@@ -77,15 +95,28 @@ private final class Keeper {
             self.device = device
             clock = nil
             locked = nil
+            restoredSinceAttach = false
+            unresponsiveSince = nil
+            resetFailureLogged = false
             log("attached")
             restore(device)
         case .detached:
             device = nil
             restoreRetryAt = nil
+            restoredSinceAttach = false
+            sampleRateCheckAt = nil
             log("detached")
-        case let .polled(device, opticalLocked, source):
+        case let .polled(device, opticalLocked, source, volume):
+            checkResponse(device, answered: opticalLocked != nil || source != nil || volume != nil)
             if let restoreRetryAt, Date() >= restoreRetryAt {
                 restore(device)
+            }
+            if let sampleRateCheckAt, Date() >= sampleRateCheckAt {
+                checkSampleRate()
+            }
+            // 복원하기 전에는 장치가 공장 초기값(볼륨 꺼짐)이므로 기억하지 않습니다.
+            if restoredSinceAttach, let volume, volume != UserDefaults.standard.object(forKey: volumeKey) as? Double {
+                UserDefaults.standard.set(volume, forKey: volumeKey)
             }
             if let source { clock = source }
             if let opticalLocked, opticalLocked != locked {
@@ -105,6 +136,10 @@ private final class Keeper {
             try profile.apply(to: device)
             log(restoreRetryAt == nil ? "applied \(profileURL.path)" : "applied \(profileURL.path) after retrying")
             restoreRetryAt = nil
+            restoredSinceAttach = true
+            sampleRateChecks = 0
+            sampleRateCheckAt = Date().addingTimeInterval(sampleRateCheckDelay)
+            restoreVolume(device)
         } catch {
             // 장치가 계속 응답하지 않으면 2초마다 실패하므로, 처음 실패만 기록합니다.
             if restoreRetryAt == nil {
@@ -112,6 +147,61 @@ private final class Keeper {
             }
             restoreRetryAt = Date().addingTimeInterval(restoreRetryDelay)
         }
+    }
+
+    private func restoreVolume(_ device: ID14) {
+        guard let remembered = UserDefaults.standard.object(forKey: volumeKey) as? Double, remembered > -128,
+              let current = try? device.monitorVolume(), current <= -128
+        else { return }
+        do {
+            try device.setMonitorVolume(remembered)
+            log("volume restored to \(remembered.formatted()) dB")
+        } catch {
+            log("could not restore the volume: \(error)")
+        }
+    }
+
+    private func checkSampleRate() {
+        sampleRateCheckAt = nil
+        guard let wanted = profile?.sampleRateHz,
+              let audio = try? AudioHardwareDevice.find(vendorID: ID14.vendorID, productID: ID14.productID),
+              let rate = try? audio.nominalSampleRate, Int(rate) != wanted
+        else { return }
+
+        do {
+            try audio.setNominalSampleRate(Double(wanted))
+            log("sample rate was \(Int(rate)) Hz after restoring; set to \(wanted) Hz")
+        } catch {
+            log("could not set the sample rate to \(wanted) Hz: \(error)")
+        }
+        sampleRateChecks += 1
+        if sampleRateChecks < 3 {
+            sampleRateCheckAt = Date().addingTimeInterval(sampleRateCheckDelay)
+        }
+    }
+
+    private func checkResponse(_ device: ID14, answered: Bool) {
+        guard !answered else {
+            unresponsiveSince = nil
+            return
+        }
+
+        let now = Date()
+        guard let since = unresponsiveSince else {
+            unresponsiveSince = now
+            return
+        }
+        guard now.timeIntervalSince(since) >= unresponsiveLimit, now.timeIntervalSince(lastReset) >= resetInterval else { return }
+
+        unresponsiveSince = nil
+        lastReset = now
+        do {
+            try device.reset()
+            log("device had not answered for \(Int(unresponsiveLimit)) s; reset it")
+        } catch where !resetFailureLogged {
+            resetFailureLogged = true
+            log("device has not answered for \(Int(unresponsiveLimit)) s and could not be reset: \(error)")
+        } catch {}
     }
 
     private func followSignal(_ device: ID14) {

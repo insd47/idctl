@@ -55,7 +55,7 @@ The profile, `~/.config/idctl/default.json` by default, holds the sample rate, t
 
 ## Running in the background
 
-When the device is reconnected, it returns to factory defaults: 44.1 kHz, ADAT optical input and an empty mixer. `idctl daemon` applies the profile whenever the device connects, retrying every 2 seconds until the device answers, and switches the clock when the clock mode is `auto`: to optical once the optical signal has been locked for 2 seconds, back to internal once it has been lost for 1 second, ignoring losses for 5 seconds after switching to optical.
+When the device is reconnected, it returns to factory defaults: 44.1 kHz, ADAT optical input and an empty mixer. `idctl daemon` applies the profile whenever the device connects, waiting 2 seconds after it appears and retrying every 2 seconds until it answers. It also puts back the last monitor volume, because the device starts with it off, and resets the device over USB if it stops answering for 4 seconds. It switches the clock when the clock mode is `auto`: to optical once the optical signal has been locked for 2 seconds, back to internal once it has been lost for 1 second, ignoring losses for 5 seconds after switching to optical.
 
 ```sh
 # Run `idctl daemon` at login as a LaunchAgent, using this binary's path
